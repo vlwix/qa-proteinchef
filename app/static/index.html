@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ProteinChef — Белковые рецепты</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, sans-serif;
+      max-width: 900px;
+      margin: 0 auto;
+      padding: 1.5rem;
+      background: #f8faf8;
+      color: #1a2e1a;
+    }
+    h1 { color: #2d6a4f; }
+    .card {
+      background: white;
+      border-radius: 12px;
+      padding: 1rem 1.25rem;
+      margin-bottom: 1rem;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    }
+    .recipe-item {
+      border-bottom: 1px solid #eee;
+      padding: 0.75rem 0;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+    .recipe-item:last-child { border-bottom: none; }
+    .recipe-info { flex: 1; }
+    .recipe-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+    .protein-badge {
+      background: #d8f3dc;
+      color: #1b4332;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+    }
+    form { display: grid; gap: 0.5rem; }
+    .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+    input, select, button, textarea {
+      padding: 0.5rem 0.75rem;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      font-size: 1rem;
+    }
+    textarea { resize: vertical; min-height: 60px; font-family: inherit; }
+    button {
+      background: #40916c;
+      color: white;
+      border: none;
+      cursor: pointer;
+    }
+    button:hover { background: #2d6a4f; }
+    button.btn-danger {
+      background: #c1121f;
+    }
+    button.btn-danger:hover { background: #8b0000; }
+    button.btn-secondary {
+      background: #6c757d;
+    }
+    button.btn-secondary:hover { background: #495057; }
+    button.btn-sm {
+      padding: 0.25rem 0.6rem;
+      font-size: 0.85rem;
+    }
+    .error { color: #c1121f; font-size: 0.9rem; }
+    .success { color: #2d6a4f; font-size: 0.9rem; }
+    #status { margin-top: 0.5rem; font-size: 0.9rem; color: #555; }
+
+    /* Search results */
+    .search-result-item {
+      border-bottom: 1px solid #eee;
+      padding: 0.5rem 0;
+    }
+    .search-result-item:last-child { border-bottom: none; }
+
+    /* Stats */
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 0.75rem;
+    }
+    .stat-box {
+      background: #f0faf4;
+      border-radius: 8px;
+      padding: 0.75rem 1rem;
+      text-align: center;
+    }
+    .stat-box .stat-value {
+      font-size: 1.6rem;
+      font-weight: 700;
+      color: #2d6a4f;
+    }
+    .stat-box .stat-label {
+      font-size: 0.8rem;
+      color: #555;
+    }
+    .top-protein-list { list-style: none; padding: 0; margin: 0; }
+    .top-protein-list li {
+      padding: 0.3rem 0;
+      border-bottom: 1px solid #eee;
+      font-size: 0.9rem;
+    }
+    .top-protein-list li:last-child { border-bottom: none; }
+
+    /* Modal */
+    .modal-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.45);
+      z-index: 100;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: white;
+      border-radius: 12px;
+      padding: 1.5rem;
+      width: 100%;
+      max-width: 500px;
+      max-height: 90vh;
+      overflow-y: auto;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.18);
+    }
+    .modal h2 { margin-top: 0; color: #2d6a4f; }
+    .modal-footer { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+    #edit-status { margin-top: 0.5rem; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <h1>🥗 ProteinChef</h1>
+  <p>Книга белковых рецептов — учебное приложение для курса тестирования.</p>
+
+  <!-- ADD RECIPE -->
+  <div class="card">
+    <h2>Добавить рецепт</h2>
+    <form id="add-form">
+      <input type="text" id="title" placeholder="Название рецепта">
+      <input type="number" id="protein" placeholder="Белок (г)" step="0.1">
+      <input type="number" id="calories" placeholder="Калории">
+      <select id="difficulty">
+        <option value="easy">Легко</option>
+        <option value="medium">Средне</option>
+        <option value="hard">Сложно</option>
+      </select>
+      <!-- BUG #13: кнопка не disabled при пустой форме -->
+      <button type="submit" id="submit-btn">Добавить</button>
+    </form>
+    <div id="status"></div>
+    <p class="error" id="form-error" hidden></p>
+  </div>
+
+  <!-- SEARCH -->
+  <div class="card">
+    <h2>Поиск рецептов</h2>
+    <form id="search-form">
+      <input type="text" id="search-q" placeholder="Название (часть)">
+      <div class="form-row">
+        <input type="number" id="search-min-protein" placeholder="Мин. белок (г)" step="0.1">
+        <input type="number" id="search-max-time" placeholder="Макс. время (мин)">
+      </div>
+      <button type="submit">Найти</button>
+    </form>
+    <div id="search-results" style="margin-top:0.75rem;"></div>
+  </div>
+
+  <!-- STATS -->
+  <div class="card">
+    <h2>Статистика</h2>
+    <button id="load-stats-btn" onclick="loadStats()">Загрузить статистику</button>
+    <div id="stats-container" style="margin-top:0.75rem;"></div>
+  </div>
+
+  <!-- RECIPE LIST -->
+  <div class="card">
+    <h2>Рецепты</h2>
+    <div id="recipe-list">Загрузка...</div>
+  </div>
+
+  <!-- EDIT MODAL -->
+  <div class="modal-overlay" id="edit-modal">
+    <div class="modal">
+      <h2>Редактировать рецепт</h2>
+      <form id="edit-form">
+        <input type="hidden" id="edit-id">
+        <input type="text" id="edit-title" placeholder="Название">
+        <textarea id="edit-description" placeholder="Описание"></textarea>
+        <div class="form-row">
+          <input type="number" id="edit-protein" placeholder="Белок (г)" step="0.1">
+          <input type="number" id="edit-calories" placeholder="Калории">
+        </div>
+        <div class="form-row">
+          <input type="number" id="edit-servings" placeholder="Порции">
+          <select id="edit-difficulty">
+            <option value="easy">Легко</option>
+            <option value="medium">Средне</option>
+            <option value="hard">Сложно</option>
+          </select>
+        </div>
+        <div class="form-row">
+          <input type="number" id="edit-prep-time" placeholder="Время подготовки (мин)">
+          <input type="number" id="edit-cook-time" placeholder="Время готовки (мин)">
+        </div>
+        <label style="display:flex;align-items:center;gap:0.5rem;">
+          <input type="checkbox" id="edit-published"> Опубликовать
+        </label>
+        <div class="modal-footer">
+          <button type="submit">Сохранить (PUT)</button>
+          <button type="button" class="btn-secondary" onclick="closeEditModal()">Отмена</button>
+        </div>
+      </form>
+      <div id="edit-status"></div>
+    </div>
+  </div>
+
+  <script>
+    const API = '/recipes';
+
+    // ── RECIPE LIST ──────────────────────────────────────────────────────────
+
+    async function loadRecipes() {
+      const list = document.getElementById('recipe-list');
+      try {
+        const res = await fetch(API + '?limit=20');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const recipes = await res.json();
+        if (recipes.length === 0) {
+          list.innerHTML = '<p>Рецептов пока нет.</p>';
+          return;
+        }
+        list.innerHTML = recipes.map(r => `
+          <div class="recipe-item">
+            <div class="recipe-info">
+              <strong>${escapeHtml(r.title)}</strong>
+              <span class="protein-badge">${r.protein_g}g белка</span>
+              <br><small>${r.difficulty} · ${r.calories} kcal · ID: ${r.id}</small>
+            </div>
+            <div class="recipe-actions">
+              <button class="btn-sm" onclick="openEditModal(${r.id})">Изменить</button>
+              <button class="btn-sm btn-danger" onclick="deleteRecipe(${r.id}, this)">Удалить</button>
+            </div>
+          </div>
+        `).join('');
+      } catch (e) {
+        list.innerHTML = '<p class="error">Ошибка загрузки: ' + e.message + '</p>';
+        console.error('Load failed:', e);
+      }
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // ── ADD RECIPE ───────────────────────────────────────────────────────────
+
+    document.getElementById('add-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const title = document.getElementById('title').value;
+      const protein = parseFloat(document.getElementById('protein').value) || 0;
+      const calories = parseInt(document.getElementById('calories').value) || 0;
+      const difficulty = document.getElementById('difficulty').value;
+      const status = document.getElementById('status');
+
+      // BUG #13: no validation — empty title still submits
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: title,
+            protein_g: protein,
+            calories: calories,
+            difficulty: difficulty,
+            servings: 1,
+            prep_time_min: 5,
+            cook_time_min: 10,
+          }),
+        });
+        const data = await res.json();
+        status.textContent = 'Добавлено: ' + data.title + ' (код ' + res.status + ')';
+        document.getElementById('title').value = '';
+        document.getElementById('protein').value = '';
+        document.getElementById('calories').value = '';
+        // BUG #14: list not refreshed after add
+        localStorage.setItem('last_added_recipe', data.title);
+      } catch (err) {
+        status.textContent = 'Ошибка: ' + err.message;
+        console.error(err);
+      }
+    });
+
+    // ── DELETE RECIPE ────────────────────────────────────────────────────────
+
+    async function deleteRecipe(id, btn) {
+      if (!confirm('Удалить рецепт #' + id + '?')) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch(API + '/' + id, { method: 'DELETE' });
+        const data = await res.json();
+        // BUG #2 is in backend: always 200 even if already deleted
+        await loadRecipes();
+      } catch (err) {
+        alert('Ошибка удаления: ' + err.message);
+        btn.disabled = false;
+      }
+    }
+
+    // ── EDIT MODAL ───────────────────────────────────────────────────────────
+
+    async function openEditModal(id) {
+      const statusEl = document.getElementById('edit-status');
+      statusEl.textContent = 'Загрузка...';
+      document.getElementById('edit-modal').classList.add('open');
+
+      try {
+        const res = await fetch(API + '/' + id);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const r = await res.json();
+
+        document.getElementById('edit-id').value = r.id;
+        document.getElementById('edit-title').value = r.title;
+        document.getElementById('edit-description').value = r.description || '';
+        document.getElementById('edit-protein').value = r.protein_g;
+        document.getElementById('edit-calories').value = r.calories;
+        document.getElementById('edit-servings').value = r.servings;
+        document.getElementById('edit-difficulty').value = r.difficulty;
+        document.getElementById('edit-prep-time').value = r.prep_time_min;
+        document.getElementById('edit-cook-time').value = r.cook_time_min;
+        document.getElementById('edit-published').checked = r.is_published;
+        statusEl.textContent = '';
+      } catch (err) {
+        statusEl.textContent = 'Ошибка загрузки: ' + err.message;
+      }
+    }
+
+    function closeEditModal() {
+      document.getElementById('edit-modal').classList.remove('open');
+      document.getElementById('edit-status').textContent = '';
+    }
+
+    document.getElementById('edit-modal').addEventListener('click', (e) => {
+      if (e.target === e.currentTarget) closeEditModal();
+    });
+
+    document.getElementById('edit-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const id = document.getElementById('edit-id').value;
+      const statusEl = document.getElementById('edit-status');
+      statusEl.textContent = '';
+
+      const payload = {
+        title: document.getElementById('edit-title').value || null,
+        description: document.getElementById('edit-description').value || null,
+        protein_g: parseFloat(document.getElementById('edit-protein').value) || null,
+        calories: parseInt(document.getElementById('edit-calories').value) || null,
+        servings: parseInt(document.getElementById('edit-servings').value) || null,
+        difficulty: document.getElementById('edit-difficulty').value,
+        prep_time_min: parseInt(document.getElementById('edit-prep-time').value) || null,
+        cook_time_min: parseInt(document.getElementById('edit-cook-time').value) || null,
+        is_published: document.getElementById('edit-published').checked,
+      };
+
+      try {
+        const res = await fetch(API + '/' + id, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          statusEl.innerHTML = '<span class="error">Ошибка ' + res.status + ': ' + JSON.stringify(data.detail) + '</span>';
+          return;
+        }
+        statusEl.innerHTML = '<span class="success">Сохранено: ' + escapeHtml(data.title) + ' (код ' + res.status + ')</span>';
+        await loadRecipes();
+      } catch (err) {
+        statusEl.innerHTML = '<span class="error">Ошибка: ' + err.message + '</span>';
+      }
+    });
+
+    // ── SEARCH ───────────────────────────────────────────────────────────────
+
+    document.getElementById('search-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const q = document.getElementById('search-q').value.trim();
+      const minProtein = document.getElementById('search-min-protein').value;
+      const maxTime = document.getElementById('search-max-time').value;
+      const resultsEl = document.getElementById('search-results');
+
+      const params = new URLSearchParams();
+      if (q) params.append('q', q);
+      if (minProtein) params.append('min_protein', minProtein);
+      if (maxTime) params.append('max_time', maxTime);
+
+      resultsEl.textContent = 'Поиск...';
+      try {
+        const res = await fetch(API + '/search?' + params.toString());
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const recipes = await res.json();
+        if (recipes.length === 0) {
+          resultsEl.innerHTML = '<p>Ничего не найдено.</p>';
+          return;
+        }
+        resultsEl.innerHTML = '<p><strong>Найдено: ' + recipes.length + '</strong></p>' +
+          recipes.map(r => `
+            <div class="search-result-item">
+              <strong>${escapeHtml(r.title)}</strong>
+              <span class="protein-badge">${r.protein_g}g белка</span>
+              <br><small>${r.difficulty} · ${r.calories} kcal · ${r.prep_time_min + r.cook_time_min} мин · ID: ${r.id}</small>
+            </div>
+          `).join('');
+      } catch (err) {
+        resultsEl.innerHTML = '<p class="error">Ошибка поиска: ' + err.message + '</p>';
+      }
+    });
+
+    // ── STATS ────────────────────────────────────────────────────────────────
+
+    async function loadStats() {
+      const container = document.getElementById('stats-container');
+      container.textContent = 'Загрузка...';
+      try {
+        const res = await fetch(API + '/stats');
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const s = await res.json();
+        const topHtml = s.top_protein.length
+          ? '<ul class="top-protein-list">' +
+              s.top_protein.map(r =>
+                `<li>#${r.id} ${escapeHtml(r.title)} — <strong>${r.protein_g}g</strong></li>`
+              ).join('') +
+            '</ul>'
+          : '<p>Нет данных.</p>';
+
+        container.innerHTML = `
+          <div class="stats-grid">
+            <div class="stat-box">
+              <div class="stat-value">${s.count}</div>
+              <div class="stat-label">Всего рецептов</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-value">${s.avg_protein}</div>
+              <div class="stat-label">Ср. белок (г)</div>
+            </div>
+          </div>
+          <strong>Топ по белку:</strong>
+          ${topHtml}
+        `;
+      } catch (err) {
+        container.innerHTML = '<p class="error">Ошибка: ' + err.message + '</p>';
+      }
+    }
+
+    // Intentional console warning for DevTools lab
+    console.warn('ProteinChef: debug mode — проверь вкладку Network при добавлении рецепта');
+
+    loadRecipes();
+  </script>
+</body>
+</html>
